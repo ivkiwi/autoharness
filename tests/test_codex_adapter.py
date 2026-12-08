@@ -590,6 +590,23 @@ def test_compare_first_reads_global_even_when_global_is_disabled(codex, repo, tm
     assert "glob-one" not in spawn.description_index(roots, agent_only=True)  # not the curator's to manage
 
 
+def test_propose_only_reflector_index_keeps_canon_and_disabled_global(codex, repo, tmp_path, monkeypatch):
+    canon = repo / ".agents" / "skills" / "canon-one"
+    canon.mkdir(parents=True)
+    (canon / "SKILL.md").write_text(GOOD.format(n="canon-one", d="shipping"), encoding="utf-8")
+    monkeypatch.setattr(config, "INDEX_ROOTS", "{project}/.agents/skills", raising=False)
+    roots = {layer.PROJECT: repo / ".codex", layer.GLOBAL: tmp_path / "g"}
+    (roots[layer.GLOBAL] / "skills" / "glob-one").mkdir(parents=True)
+    (roots[layer.GLOBAL] / "skills" / "glob-one" / "SKILL.md").write_text(GOOD.format(n="glob-one", d="globbing"),
+                                                                         encoding="utf-8")
+    monkeypatch.setattr(config, "PROPOSE_ONLY", True)
+
+    idx = spawn.reflector_index(roots)
+    assert idx.count("- canon-one [canon]: Use when shipping.") == 1
+    assert idx.count("- glob-one [global]: Use when globbing.") == 1
+    assert "handwritten:" not in idx  # nothing is read-only when every change is a proposal
+
+
 def test_index_roots_default_is_empty_for_claude(monkeypatch):
     monkeypatch.setattr(config, "INDEX_ROOTS", "", raising=False)
     assert spawn.index_roots({layer.PROJECT: Path("/p/.claude")}) == []

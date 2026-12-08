@@ -266,7 +266,7 @@ def _memory_rows(transcript_path):
 
 def read_only_index(roots, *, transcript_path=None):
     roots = roots or {}
-    rows = _handwritten_rows(roots)
+    rows = [] if config.PROPOSE_ONLY else _handwritten_rows(roots)  # propose-only: they are writable
     rows.extend(_archive_rows(roots))
     if layer.GLOBAL in config.active_layers():
         groot = roots.get(layer.GLOBAL)
