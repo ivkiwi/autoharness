@@ -6,6 +6,8 @@ import pytest
 from autoharness import config
 from autoharness.canon import gate, queue, release, select
 
+SHIPPED_MEASURABLE = select.MEASURABLE_ACTIONS  # captured before any fixture widens it
+
 BASE = "---\nname: foo\ndescription: Use when formatting a date.\n---\nUse strftime.\n"
 CAND = BASE + "Prefer ISO 8601.\n"
 MENU = [{"id": "A1", "does": "format with strftime and ISO 8601"},
@@ -365,7 +367,7 @@ def test_a_failed_model_call_reports_the_json_error_from_stdout(monkeypatch):
 
 
 def test_a_patch_is_filed_unmeasurable_and_never_spends_the_slot(canon_foo, monkeypatch):
-    monkeypatch.setattr(select, "MEASURABLE_ACTIONS", ("create",))
+    monkeypatch.setattr(select, "MEASURABLE_ACTIONS", SHIPPED_MEASURABLE)  # the shipped policy, not a copy of it
     _queue_patch()
     fake = Fake()
     assert gate.run_once(fake) is None
