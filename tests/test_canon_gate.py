@@ -347,3 +347,12 @@ def test_gate_calls_never_run_below_medium(canon_foo):
     gate.run_once(fake)
     assert fake.efforts == [config.GATE_PLANNER_EFFORT, config.GATE_REPLAY_EFFORT, config.GATE_REPLAY_EFFORT]
     assert {"low", "minimal", ""}.isdisjoint(fake.efforts)
+
+
+def test_a_failed_model_call_reports_the_json_error_from_stdout(monkeypatch):
+    # claude -p --output-format json exits 1 with empty stderr; the reason is only in stdout
+    out = '{"is_error": true, "result": "API Error: overloaded"}'
+    monkeypatch.setattr(gate.subprocess, "run",
+                        lambda *a, **k: gate.subprocess.CompletedProcess(a, 1, stdout=out, stderr=""))
+    with pytest.raises(RuntimeError, match="API Error: overloaded"):
+        gate.claude_runner("p", {}, "m")

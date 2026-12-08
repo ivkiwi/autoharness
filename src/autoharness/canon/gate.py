@@ -143,7 +143,7 @@ def claude_runner(prompt, schema, model, effort="medium"):
             input=prompt, capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env,
             timeout=config.GATE_CALL_TIMEOUT_S, check=False)
     if proc.returncode:
-        raise RuntimeError(f"model call failed ({proc.returncode}): {proc.stderr[-500:]}")
+        raise RuntimeError(f"model call failed ({proc.returncode}): {(proc.stderr or proc.stdout)[-500:]}")  # -p json errors go to stdout
     out = json.loads(proc.stdout)
     if out.get("is_error") or not isinstance(out.get("structured_output"), dict):
         raise RuntimeError(f"model call returned no structured output: {str(out)[:300]}")
