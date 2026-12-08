@@ -16,6 +16,9 @@ from autoharness.canon import release
 from autoharness.lib import layer, skill_store, skills_guard, validate
 
 PHASE1_ACTIONS = ("create", "update", "patch")
+# update/patch pass the rules but wait: their baseline already passes every case, so the evaluator
+# cannot show a gain and each one only burns the day's candidate slot
+MEASURABLE_ACTIONS = ("create",)
 # a rejection the gate may still take over: the promoter only refused to write somewhere it does not own
 _TAKEOVER = {"self_produced"}
 RULES = 2  # bump when eligibility changes: out_of_phase decisions made under older rules are reconsidered

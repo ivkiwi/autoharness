@@ -4,7 +4,7 @@ import json
 import pytest
 
 from autoharness import config
-from autoharness.canon import gate, queue, release
+from autoharness.canon import gate, queue, release, select
 
 BASE = "---\nname: foo\ndescription: Use when formatting a date.\n---\nUse strftime.\n"
 CAND = BASE + "Prefer ISO 8601.\n"
@@ -45,6 +45,12 @@ class Fake:
         skill = prompt.split("Skill:\n", 1)[1].split("\n\nTasks:", 1)[0]
         tasks = json.loads(prompt.split("Tasks:\n", 1)[1])
         return {"answers": [self.answer(skill, t) for t in tasks]}
+
+
+@pytest.fixture(autouse=True)
+def _patches_measurable(monkeypatch):
+    # these tests drive the evaluator with a patch; the create-only slot policy has its own test
+    monkeypatch.setattr(select, "MEASURABLE_ACTIONS", select.PHASE1_ACTIONS)
 
 
 @pytest.fixture
@@ -175,9 +181,9 @@ def test_budget_stops_the_pass_and_the_next_one_resumes_from_cache(canon_foo, mo
 
 def test_one_candidate_a_day(canon_foo, monkeypatch):
     monkeypatch.setattr(config, "GATE_DAILY_CALLS", 10)
-    _queue_patch(run="r1")
     queue.append("r2", [{"action": "create", "name": "bar", "level": "global",
                          "body": BASE.replace("foo", "bar"), "reason": "r", "evidence": "e"}], [{"ok": True}])
+    _queue_patch(run="r1")  # the newest row of a never-evaluated target goes first
     assert gate.run_once(Fake())["decision"] == "published"
     fake = Fake(secret="never-in-a-prompt")
     assert gate.run_once(fake) is None and fake.calls == []  # tomorrow
@@ -356,3 +362,24 @@ def test_a_failed_model_call_reports_the_json_error_from_stdout(monkeypatch):
                         lambda *a, **k: gate.subprocess.CompletedProcess(a, 1, stdout=out, stderr=""))
     with pytest.raises(RuntimeError, match="API Error: overloaded"):
         gate.claude_runner("p", {}, "m")
+
+
+def test_a_patch_is_filed_unmeasurable_and_never_spends_the_slot(canon_foo, monkeypatch):
+    monkeypatch.setattr(select, "MEASURABLE_ACTIONS", ("create",))
+    _queue_patch()
+    fake = Fake()
+    assert gate.run_once(fake) is None
+    assert fake.calls == []
+    assert [(d["action"], d["decision"], d["reason"]) for d in _decisions()] == [
+        ("patch", "out_of_phase", "unmeasurable:patch")]
+
+
+def test_pick_order_resumes_the_reserved_row_then_serves_the_stalest_target_newest_first():
+    rows = [{"id": i, "at": at, "intent": {"name": name}}
+            for i, at, name in [("old-a", 1, "a"), ("new-a", 5, "a"), ("b", 3, "b"), ("c", 2, "c"), ("held", 0, "a")]]
+    gate._append(config.GATE_DIR / "decisions.jsonl", {"id": "x", "name": "a", "decision": "no_action", "at": 10})
+    gate._append(config.GATE_DIR / "decisions.jsonl", {"id": "y", "name": "b", "decision": "no_action", "at": 20})
+    gate._append(config.GATE_DIR / "decisions.jsonl", {"id": "z", "name": "c", "decision": "out_of_phase", "at": 30})
+    assert [r["id"] for r in gate._pick_order(rows)] == ["c", "new-a", "old-a", "held", "b"]
+    gate._save(gate._budget_file("candidates"), ["held"])
+    assert gate._pick_order(rows)[0]["id"] == "held"

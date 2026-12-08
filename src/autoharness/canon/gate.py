@@ -336,6 +336,18 @@ def _attempt(event_id):
     return n
 
 
+def _pick_order(rows):
+    """Today's reserved candidate first, then the target evaluated longest ago, its newest row first:
+    FIFO at one candidate a day starved every target but the oldest one."""
+    reserved = set(_load(_budget_file("candidates"), []))
+    last = {}
+    for e in _lines(config.GATE_DIR / "decisions.jsonl"):
+        if e.get("decision") != "out_of_phase" and isinstance(e.get("at"), (int, float)):
+            last[e.get("name")] = max(last.get(e.get("name"), 0), e["at"])
+    return sorted(rows, key=lambda r: (r["id"] not in reserved, last.get(r["intent"].get("name"), 0),
+                                       -r.get("at", 0)))
+
+
 def run_once(runner=claude_runner):
     """One pass: settle open switches, reconcile decisions, file out-of-phase rows, evaluate at most
     one eligible row."""
@@ -345,6 +357,7 @@ def run_once(runner=claude_runner):
         rows = queue.read()
         _reconcile(rows)
         decided = _decisions() | _published_events()
+        eligible = []
         for row in rows:
             if row["id"] in decided:
                 continue
@@ -352,9 +365,13 @@ def run_once(runner=claude_runner):
                 status, detail = select.classify(row)
             except select.PolicyError:
                 return None  # a protection list is unreadable: decide nothing until it is fixed
+            if status == "eligible" and row["intent"].get("action") not in select.MEASURABLE_ACTIONS:
+                status, detail = "out_of_phase", f"unmeasurable:{row['intent'].get('action')}"
             if status == "out_of_phase":
                 _decide(row, "out_of_phase", reason=detail)
                 continue
+            eligible.append(row)
+        for row in _pick_order(eligible)[:1]:
             try:
                 return evaluate(row, runner)
             except Budget:
